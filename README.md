@@ -2,8 +2,7 @@
 
 **Nocturne is a suite of Rainmeter skins.** It started off as a helpful widget for astronomers and is now an expanding set of tools.
 
-<!-- Add a screenshot of the four skins here, for example:
-![Nocturne skins on the desktop](docs/nocturne-desktop.png) -->
+![Nocturne skins on the desktop](docs/nocturne-desktop.png)
 
 ---
 

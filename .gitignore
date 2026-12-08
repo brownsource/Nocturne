@@ -1,0 +1,5 @@
+# Nocturne writes these while running; they are not part of the skins
+*.cache
+*.lock
+# Built packages go on the Releases page, not in the repository
+*.rmskin

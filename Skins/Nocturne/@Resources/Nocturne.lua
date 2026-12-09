@@ -1,6 +1,6 @@
 --=====================================================================
 --  Nocturne.lua
---  Shared script for Nocturne Viewer and Nocturne Launcher.
+--  Shared script for Nocturne Cloud Forecast and Nocturne Launcher.
 --  Each skin sets a Role variable ("Viewer" or "Launcher") so the script
 --  knows which meters to fill in.
 --
@@ -141,6 +141,9 @@ local function parseDay(b, clearMax)
   -- Build the 12 strip squares. A square counts as dark if at least
   -- 30 minutes of its hour fall inside the dark window.
   local clouds = parseClouds(t)
+  -- keep all 24 hourly values (from 12:00) for Nocturne Sky Map
+  d.allClouds = {}
+  for i = 1, 24 do d.allClouds[i] = clouds[i] end
   d.cells, d.clearHours, d.darkHours = {}, 0, 0
   local sum, n = 0, 0
   for i, h in ipairs(NIGHT_HOURS) do
@@ -236,7 +239,8 @@ local function set(meter, opt, val) SKIN:Bang('!SetOption', meter, opt, val) end
 -- A fingerprint of the settings that change the forecast. If it differs
 -- from the one stored in the cache, the cache is out of date.
 local function settingsKey()
-  return var('Lat', '') .. ',' .. var('Lon', '') .. ',' .. var('ClearMax', '25')
+  -- "v2" = cache format with full hourly cloud; changing it forces a refetch
+  return 'v2,' .. var('Lat', '') .. ',' .. var('Lon', '') .. ',' .. var('ClearMax', '25')
 end
 
 -- Splits a string on a separator, keeping empty fields
@@ -280,6 +284,10 @@ local function writeCache(data)
       end
       parts[#parts + 1] = table.concat(cells, ';')
       parts[#parts + 1] = d.hasData and '1' or '0'
+      -- field 20: all 24 hourly cloud values from 12:00 (read by SkyMap.lua)
+      local all = {}
+      for i = 1, 24 do all[i] = (d.allClouds and d.allClouds[i]) and tostring(d.allClouds[i]) or '' end
+      parts[#parts + 1] = table.concat(all, ',')
       f:write('day', i, '=', table.concat(parts, '\t'), '\n')
     end
   end
@@ -389,7 +397,7 @@ end
 -- Rendering
 ---------------------------------------------------------------------
 
--- Fills in the Viewer: header, then each of the 7 rows.
+-- Fills in the Cloud Forecast skin: header, then each of the 7 rows.
 -- data may be nil (nothing downloaded yet): row 1 then says "Loading...".
 local function renderViewer(data)
   local clearMax = tonumber(var('ClearMax', '25')) or 25
@@ -454,7 +462,7 @@ local function render(data)
   SKIN:Bang('!Redraw')
 end
 
--- Shows a short message in the Viewer's update-time slot
+-- Shows a short message in the Cloud Forecast skin's update-time slot
 -- (the Launcher has no room for messages, so it ignores them)
 local function status(text)
   local m = (ROLE == 'Launcher') and nil or 'MeterUpdated'

@@ -2,9 +2,9 @@
 
 **Nocturne is a suite of Rainmeter skins.** It started off as a helpful widget for astronomers and is now an expanding set of tools.
 
-![All Nocturne skins on the desktop](docs/nocturne-all.png)
+![Nocturne skins on the desktop](docs/nocturne-desktop.png)
 
-![The Nocturne Launcher and tonight's sky map](docs/nocturne-skymap.png)
+![All the Nocturne skins, including tonight's sky map](docs/nocturne-all.png)
 
 ---
 
@@ -13,7 +13,7 @@
 | Skin | What it shows |
 |---|---|
 | **Nocturne Launcher** | A small launchpad to open and close the widgets. It displays a digital clock, a live CPU and memory graph, tonight's moon with a coloured sky hint, and a link to tonight's sky map. Click each section of the launcher to open or close the other skins. |
-| **Nocturne Cloud Forecast** | A 7-night astronomy outlook. It shows sunrise, sunset, astronomical darkness, moon phase and an hour-by-hour indicator of cloud coverage from 18:00 to 06:00 for each night. |
+| **Nocturne Cloud Forecast** | A 7-night astronomy outlook. It shows sunrise, sunset, astronomical darkness, moon phase and Clear Outside's hour-by-hour viewing rating from 18:00 to 06:00 for each night. |
 | **Nocturne Clock** | It shows the time and date, the weather now, today's forecast temperatures and rain for the next 12 hours in 2-hour steps, and a 3-day outlook. |
 | **Nocturne Console** | It shows CPU, memory, disk and battery, plus the time since the PC was last switched on or woken. |
 | **Nocturne Sky Map** | Tonight's sky map: an all-sky map for your location showing stars, constellations, the Milky Way, planets, the Moon and tonight's top 5 deep-sky objects, with a panel showing the Sun and Moon through the night, darkness and cloud. |
@@ -23,9 +23,9 @@
 - **CLOCK:** click to show or hide Nocturne Clock.
 - **CONSOLE:** a graph of the last two minutes of CPU (blue) and memory (grey) use. Click to show or hide Nocturne Console.
 - **CLOUD FORECAST:** tonight's moon, your location and a sky hint dot. Click to show or hide Nocturne Cloud Forecast.
-  - 🟢 Green: 3 or more clear hours of astronomical darkness tonight
-  - 🟠 Amber: 1–2 clear hours
-  - 🔴 Red: no clear dark hours
+  - 🟢 Green: 3 or more hours of astronomical darkness rated Good by Clear Outside tonight
+  - 🟠 Amber: at least one hour rated Good or OK
+  - 🔴 Red: every dark hour rated Bad
   - ⚪ Grey: no forecast data yet
 - **TONIGHT'S SKY MAP:** a small sky-map icon. Click to show or hide Nocturne Sky Map.
 
@@ -38,12 +38,14 @@ One row per night, today plus the next six:
 - **RISE and SET:** sunrise and sunset times.
 - **ASTRO DARK:** when astronomical darkness starts and ends. In midsummer at UK latitudes there may be none.
 - **MOON:** the phase, drawn with the right amount lit, and the percentage of the Moon lit.
-- **18:00 → 06:00:** forecast cloud coverage. 12 squares, one for each hour from 18:00 to 06:00, coloured by total cloud cover:
-  - green: 25% or less
-  - amber: up to 60%
-  - red: more than 60%
+- **18:00 → 06:00:** 12 squares, one for each hour from 18:00 to 06:00, coloured to match the traffic lights on clearoutside.com:
+  - green: rated Good
+  - amber: rated OK
+  - red: rated Bad
+
+  Clear Outside's rating takes more than cloud cover into account, so an hour with some cloud can still be OK and a clearer-looking hour can be Bad. If the site ever stops showing its ratings, the squares fall back to cloud cover: green at 25% or less, amber up to 60%, red above that.
   - Faded squares fall outside astronomical darkness.
-- **CLEAR:** the number of hours of astronomical darkness with 25% cloud or less.
+- **CLEAR:** the number of hours of astronomical darkness rated Good.
 
 Hover over a row for more detail: civil and nautical darkness, moonrise and moonset, and the average cloud cover during darkness. Click to open the full forecast on Clear Outside.
 
@@ -83,7 +85,7 @@ The forecast refreshes every 30 minutes.
 The **TONIGHT** panel puts the whole night on one 16:00–08:00 timeline:
 - a chart of the **Sun's and Moon's height**, with a dashed horizon line
 - a **light bar** fading from day through twilight to full dark
-- the **hourly cloud** forecast underneath, so you can spot clear, dark windows
+- Clear Outside's **hourly rating** underneath, in the same colours, so you can spot clear, dark windows
 - a blue line marking **now**
 
 All positions are calculated on your PC, with no web requests. The cloud row uses the forecast that the Cloud Forecast and Launcher skins already download.
@@ -93,7 +95,7 @@ All positions are calculated on your PC, with no web requests. The cloud row use
 ## Installing
 
 1. Install [Rainmeter](https://www.rainmeter.net/) 4.5 or later, if you don't already have it. Rainmeter is currently only available for Windows.
-2. Download **`Nocturne_1.1.rmskin`** from the [Releases](../../releases) page.
+2. Download **`Nocturne_1.2.rmskin`** from the [Releases](../../releases) page.
 3. Double-click the file and choose **Install**.
 
 The Launcher appears on the right of your screen. Click its sections to open the other skins. The first time each skin opens, it moves itself into a column on the right-hand side, and after that it stays wherever you drag it.
@@ -111,8 +113,8 @@ Every skin reads from one shared file: `Skins\Nocturne\@Resources\Settings.inc`.
 | `Lat`, `Lon` | Your location in decimal degrees. These are the same numbers as in a [Clear Outside](https://clearoutside.com/) forecast URL. | `51.44`, `-2.69` (Failand) |
 | `LocationName` | A display name. Leave it blank to use the name Clear Outside gives. | *(blank)* |
 | `UpdateMinutes` | How often the astronomy forecast is fetched. | `60` |
-| `ClearMax` | Cloud % at or below which an hour counts as clear (green). | `25` |
-| `PartlyMax` | Cloud % at or below which an hour counts as partly cloudy (amber). | `60` |
+| `ClearMax` | Backup only: cloud % at or below which an hour counts as clear (green), if Clear Outside stops showing its ratings. | `25` |
+| `PartlyMax` | Backup only: cloud % at or below which an hour counts as partly cloudy (amber). | `60` |
 | `Color…`, `Font…` | Colours and fonts for the whole suite. | Dark navy theme |
 | `SkyHour` | The hour the Sky Map shows when it opens (0–23). | `22` |
 | `Dock…` | Where the skins first appear on screen. | Right-hand column |

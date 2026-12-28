@@ -48,10 +48,15 @@ local NL = '\r\n'
 
 -- Turns the page's HTML into one long line of plain text: removes scripts,
 -- styles and tags, decodes a few common entities, and squashes whitespace.
-local function toText(html)
+-- withTitles = true also keeps each tag's title="..." text (used only if
+-- the hourly ratings are not found in the page's visible text).
+local function toText(html, withTitles)
   local t = html
   t = t:gsub('<[Ss][Cc][Rr][Ii][Pp][Tt].-</[Ss][Cc][Rr][Ii][Pp][Tt]>', ' ')
   t = t:gsub('<[Ss][Tt][Yy][Ll][Ee].-</[Ss][Tt][Yy][Ll][Ee]>', ' ')
+  if withTitles then
+    t = t:gsub('<[^>]-title="([^"]*)"[^>]*>', ' %1 ')
+  end
   t = t:gsub('<[^>]*>', ' ')
   t = t:gsub('&nbsp;', ' '):gsub('&#160;', ' '):gsub('&amp;', '&')
   t = t:gsub('%s+', ' ')
@@ -105,6 +110,25 @@ local function parseClouds(block)
   return vals
 end
 
+-- Reads Clear Outside's own rating for each hour of one day block.
+-- The site rates every hour "Good", "OK" or "Bad" (shown on the site
+-- as green, amber and red), weighing more than cloud cover alone.
+-- The ratings sit in the hour row, before the "Total Clouds" row.
+-- Returns up to 24 letters ('G', 'O', 'B') starting at 12:00, or an
+-- empty list if the page no longer shows them.
+local RATING = { Good = 'G', OK = 'O', Bad = 'B' }
+local function parseRatings(block)
+  local stop = block:find('Total Clouds', 1, true) or #block
+  local out = {}
+  for w in block:sub(1, stop):gmatch('%f[%w](%a+)%f[%W]') do
+    if RATING[w] then
+      out[#out + 1] = RATING[w]
+      if #out >= 24 then break end
+    end
+  end
+  return out
+end
+
 -- Reads everything the skins need from one day block:
 -- sun, moon and darkness times, moon phase, and the night's cloud strip.
 -- clearMax is the cloud % at or below which an hour counts as clear.
@@ -141,10 +165,12 @@ local function parseDay(b, clearMax)
   -- Build the 12 strip squares. A square counts as dark if at least
   -- 30 minutes of its hour fall inside the dark window.
   local clouds = parseClouds(t)
+  local ratings = parseRatings(t)
+  d.hasRatings = #ratings > 0
   -- keep all 24 hourly values (from 12:00) for Nocturne Sky Map
-  d.allClouds = {}
-  for i = 1, 24 do d.allClouds[i] = clouds[i] end
-  d.cells, d.clearHours, d.darkHours = {}, 0, 0
+  d.allClouds, d.allRatings = {}, {}
+  for i = 1, 24 do d.allClouds[i] = clouds[i]; d.allRatings[i] = ratings[i] end
+  d.cells, d.clearHours, d.okHours, d.darkHours = {}, 0, 0, 0
   local sum, n = 0, 0
   for i, h in ipairs(NIGHT_HOURS) do
     local idx = ((h - 12) % 24) + 1           -- position within the 12:00-start block
@@ -155,28 +181,53 @@ local function parseDay(b, clearMax)
       local overlap = math.min(m0 + 60, em) - math.max(m0, sm)
       dark = overlap >= 30
     end
-    d.cells[i] = { hour = h, cloud = c, dark = dark }
+    local r = ratings[idx]
+    d.cells[i] = { hour = h, cloud = c, dark = dark, rating = r }
     if dark and c then
       d.darkHours = d.darkHours + 1
       sum, n = sum + c, n + 1
-      if c <= clearMax then d.clearHours = d.clearHours + 1 end
+    end
+    -- "Clear" hours: rated Good by Clear Outside (or, if the page shows
+    -- no ratings, cloud at or below ClearMax)
+    if dark then
+      if d.hasRatings then
+        if r == 'G' then d.clearHours = d.clearHours + 1
+        elseif r == 'O' then d.okHours = d.okHours + 1 end
+      elseif c and c <= clearMax then
+        d.clearHours = d.clearHours + 1
+      end
     end
   end
   d.avgCloud = n > 0 and math.floor(sum / n + 0.5) or nil
-  d.hasData = n > 0
+  d.hasData = n > 0 or d.hasRatings
   return d
 end
 
 -- Main parser: page HTML in, table out.
 -- out.place = location name; out[1]..out[7] = one table per day.
 -- Global (not local) so a test harness can call it directly.
-function ParseForecast(html, clearMax)
-  local text = toText(html or '')
+local function parseText(text, clearMax)
   local out = { place = text:match('Forecast for ([^,%(]+)') }
   if out.place then out.place = out.place:gsub('%s+$', '') end
   for i, b in ipairs(findDayBlocks(text)) do
     if i > ROWS then break end
     out[i] = parseDay(b, clearMax)
+  end
+  return out
+end
+
+local function anyRatings(out)
+  for i = 1, ROWS do if out[i] and out[i].hasRatings then return true end end
+  return false
+end
+
+function ParseForecast(html, clearMax)
+  local out = parseText(toText(html or ''), clearMax)
+  -- If the hourly ratings are not in the visible text, look for them in
+  -- tooltips (title attributes) before falling back to cloud %.
+  if not anyRatings(out) then
+    local alt = parseText(toText(html or '', true), clearMax)
+    if anyRatings(alt) then return alt end
   end
   return out
 end
@@ -239,8 +290,8 @@ local function set(meter, opt, val) SKIN:Bang('!SetOption', meter, opt, val) end
 -- A fingerprint of the settings that change the forecast. If it differs
 -- from the one stored in the cache, the cache is out of date.
 local function settingsKey()
-  -- "v2" = cache format with full hourly cloud; changing it forces a refetch
-  return 'v2,' .. var('Lat', '') .. ',' .. var('Lon', '') .. ',' .. var('ClearMax', '25')
+  -- "v3" = cache format with Clear Outside's hourly ratings; changing it forces a refetch
+  return 'v3,' .. var('Lat', '') .. ',' .. var('Lon', '') .. ',' .. var('ClearMax', '25')
 end
 
 -- Splits a string on a separator, keeping empty fields
@@ -280,7 +331,7 @@ local function writeCache(data)
       for _, k in ipairs(FIELDS) do parts[#parts + 1] = d[k] ~= nil and tostring(d[k]) or '' end
       local cells = {}
       for _, c in ipairs(d.cells) do
-        cells[#cells + 1] = (c.cloud and tostring(c.cloud) or '') .. ':' .. (c.dark and '1' or '0')
+        cells[#cells + 1] = (c.cloud and tostring(c.cloud) or '') .. ':' .. (c.dark and '1' or '0') .. ':' .. (c.rating or '')
       end
       parts[#parts + 1] = table.concat(cells, ';')
       parts[#parts + 1] = d.hasData and '1' or '0'
@@ -288,6 +339,12 @@ local function writeCache(data)
       local all = {}
       for i = 1, 24 do all[i] = (d.allClouds and d.allClouds[i]) and tostring(d.allClouds[i]) or '' end
       parts[#parts + 1] = table.concat(all, ',')
+      -- field 21: Clear Outside's 24 hourly ratings from 12:00 (G/O/B, - = none)
+      local rt = {}
+      for i = 1, 24 do rt[i] = (d.allRatings and d.allRatings[i]) or '-' end
+      parts[#parts + 1] = table.concat(rt)
+      -- field 22: hours rated OK during darkness
+      parts[#parts + 1] = tostring(d.okHours or 0)
       f:write('day', i, '=', table.concat(parts, '\t'), '\n')
     end
   end
@@ -313,10 +370,12 @@ local function readCache()
       d.avgCloud = tonumber(d.avgCloud)
       d.cells = {}
       for cell in (p[#FIELDS + 1] or ''):gmatch('[^;]+') do
-        local c, dk = cell:match('^(%d*):(%d)$')
-        d.cells[#d.cells + 1] = { cloud = tonumber(c), dark = (dk == '1') }
+        local c, dk, r = cell:match('^(%d*):(%d):?(%a?)$')
+        d.cells[#d.cells + 1] = { cloud = tonumber(c), dark = (dk == '1'), rating = (r ~= '' and r or nil) }
       end
       d.hasData = (p[#FIELDS + 2] == '1')
+      d.hasRatings = (p[#FIELDS + 4] or ''):find('[GOB]') ~= nil
+      d.okHours = tonumber(p[#FIELDS + 5] or '') or 0
       data[tonumber(k:sub(4))] = d
     end
   end
@@ -332,23 +391,29 @@ local function rgbVar(name)
   return (r or 255) .. ',' .. (g or 255) .. ',' .. (b or 255)
 end
 
--- Colour for one cloud square: green / amber / red by cloud %, grey if
--- there is no data. Squares outside the dark window are drawn faded.
-local function cellColor(c, dark, clearMax, partMax)
+-- Colour for one strip square, matching Clear Outside's own traffic
+-- lights: Good = green, OK = amber, Bad = red. If the page shows no
+-- ratings, fall back to cloud %: <= ClearMax green, <= PartlyMax amber.
+-- Grey = no data. Squares outside the dark window are drawn faded.
+local RATING_COLOUR = { G = 'ColorClear', O = 'ColorPartly', B = 'ColorCloudy' }
+local function cellColor(cell, clearMax, partMax)
   local name
-  if not c then return var('ColorNoData', '255,255,255,35')
+  local c, dark = cell.cloud, cell.dark
+  if cell.rating and RATING_COLOUR[cell.rating] then name = RATING_COLOUR[cell.rating]
+  elseif not c then return var('ColorNoData', '255,255,255,35')
   elseif c <= clearMax then name = 'ColorClear'
   elseif c <= partMax then name = 'ColorPartly'
   else name = 'ColorCloudy' end
   return rgbVar(name) .. ',' .. (dark and 255 or (tonumber(var('NotDarkAlpha', '70')) or 70))
 end
 
--- Which colour variable sums up a night: 3+ clear hours = clear (green),
--- 1-2 = partly (amber), none = cloudy (red), no data = grey.
+-- Which colour variable sums up a night (the Launcher dot and the CLEAR
+-- column): 3+ Good dark hours = green; at least one Good or OK dark
+-- hour = amber; none = red; no data = grey.
 local function hintVar(d)
   if not d or not d.hasData then return 'ColorNoData' end
   if d.clearHours >= 3 then return 'ColorClear' end
-  if d.clearHours >= 1 then return 'ColorPartly' end
+  if d.clearHours + (d.okHours or 0) >= 1 then return 'ColorPartly' end
   return 'ColorCloudy'
 end
 
@@ -390,7 +455,9 @@ local function nightTip(d)
     NL .. 'Moon ' .. (d.phase or '?') .. ' ' .. (d.illum or '?') .. '%, rise ' ..
     (d.moonRise or '?') .. ' set ' .. (d.moonSet or '?') ..
     NL .. 'Avg cloud in ' .. (d.winName or 'darkness') .. ': ' .. (d.avgCloud and (d.avgCloud .. '%') or 'n/a') ..
-    NL .. 'Clear hours (cloud <= ' .. clearMax .. '%): ' .. d.clearHours
+    NL .. (d.hasRatings and
+      ('Clear Outside rating in ' .. (d.winName or 'darkness') .. ': ' .. d.clearHours .. 'h Good, ' .. (d.okHours or 0) .. 'h OK') or
+      ('Clear hours (cloud <= ' .. clearMax .. '%): ' .. d.clearHours))
 end
 
 ---------------------------------------------------------------------
@@ -423,7 +490,7 @@ local function renderViewer(data)
       for k, cell in ipairs(d.cells) do
         set('MeterStrip' .. row, (k == 1) and 'Shape' or ('Shape' .. k), string.format(
           'Rectangle %d,0,%d,%d,2 | Fill Color %s | StrokeWidth 0',
-          (k - 1) * (cellW + cellGap), cellW, cellH, cellColor(cell.cloud, cell.dark, clearMax, partMax)))
+          (k - 1) * (cellW + cellGap), cellW, cellH, cellColor(cell, clearMax, partMax)))
       end
       set('MeterHours' .. row, 'Text', d.hasData and (d.clearHours .. 'h') or '-')
       local hv = hintVar(d)
@@ -444,7 +511,8 @@ local function renderLauncher(data)
   local tip
   if d then
     tip = 'Tonight at ' .. placeName(data) .. ': ' ..
-      (d.hasData and (d.clearHours .. 'h clear, avg cloud ' .. (d.avgCloud and (d.avgCloud .. '%') or 'n/a')) or 'no cloud data') ..
+      (d.hasData and (d.clearHours .. 'h Good' .. (d.hasRatings and (', ' .. (d.okHours or 0) .. 'h OK') or '') ..
+        ', avg cloud ' .. (d.avgCloud and (d.avgCloud .. '%') or 'n/a')) or 'no cloud data') ..
       NL .. 'Astro dark ' .. (d.astS and (d.astS .. '-' .. (d.astE or '?')) or 'none') ..
       NL .. 'Moon ' .. (d.phase or '?') .. ', ' .. (d.illum or '?') .. '% lit' ..
       NL .. updatedText(data) ..

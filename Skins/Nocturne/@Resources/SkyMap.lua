@@ -113,14 +113,16 @@ end
 
 ---------------------------------------------------------------------
 -- Shared forecast cache (written by Nocturne.lua)
--- Day lines hold tab-separated fields; field 1 is the day ("Mon 7")
--- and field 20 is the full list of 24 hourly cloud values from 12:00.
+-- Day lines hold tab-separated fields; field 1 is the day ("Mon 7"),
+-- field 20 is the full list of 24 hourly cloud values from 12:00 and
+-- field 21 is Clear Outside's 24 hourly ratings (G = Good, O = OK,
+-- B = Bad, - = none), also from 12:00.
 ---------------------------------------------------------------------
 
 local function readCloudCache(dayNum)
   local f = io.open(SKIN:ReplaceVariables('#@#') .. 'forecast.cache', 'r')
   if not f then return nil, nil, nil end
-  local fetched, place, clouds
+  local fetched, place, clouds, ratings
   for line in f:lines() do
     local k, v = line:match('^(%w+)=(.*)$')
     if k == 'fetched' then fetched = tonumber(v)
@@ -131,11 +133,16 @@ local function readCloudCache(dayNum)
       if n == dayNum and p[20] and p[20] ~= '' then
         clouds = {}
         for i, c in ipairs(split(p[20], ',')) do clouds[i] = tonumber(c) end
+        local rt = p[21] or ''
+        if rt:find('[GOB]') then
+          ratings = {}
+          for i = 1, #rt do local ch = rt:sub(i, i); if ch ~= '-' then ratings[i] = ch end end
+        end
       end
     end
   end
   f:close()
-  return clouds, place, fetched
+  return clouds, place, fetched, ratings
 end
 
 ---------------------------------------------------------------------
@@ -491,7 +498,7 @@ local function render()
   end
 
   ---------------- Side panel ----------------
-  local clouds, place, fetched = readCloudCache(nd)
+  local clouds, place, fetched, ratings = readCloudCache(nd)
   lastCacheTime = fetched
   set('MeterPlace', 'Text', var('LocationName', nil) or place or (var('Lat', '?') .. ', ' .. var('Lon', '?')))
   set('MeterSkyTime', 'Text', 'Sky at ' .. string.format('%02d:00', selHour) .. ' #Dot# ' ..
@@ -556,20 +563,27 @@ local function render()
   end
   set('MeterBar', 'BarGradient', table.concat(stops, ' | '))
 
-  -- cloud row: 16 hours, 16:00-07:00 (block positions 5-20 from 12:00)
+  -- cloud row: 16 hours, 16:00-07:00 (block positions 5-20 from 12:00).
+  -- Coloured by Clear Outside's own hourly rating (Good / OK / Bad), as
+  -- in the Cloud Forecast; cloud % is only used if there are no ratings.
   local cw = W / 16
   local clearMax, partMax = num('ClearMax', 25), num('PartlyMax', 60)
+  local RC = { G = '#ColorClear#', O = '#ColorPartly#', B = '#ColorCloudy#' }
   for i = 1, 16 do
     local c = clouds and clouds[i + 4]
+    local r = ratings and ratings[i + 4]
     local col
-    if not c then col = '#ColorNoData#'
+    if r and RC[r] then col = RC[r]
+    elseif not c then col = '#ColorNoData#'
     elseif c <= clearMax then col = '#ColorClear#'
     elseif c <= partMax then col = '#ColorPartly#'
     else col = '#ColorCloudy#' end
     set('MeterClouds', shapeKey(i), string.format('Rectangle %.1f,0,%.1f,8,2 | Fill Color %s | StrokeWidth 0', (i - 1) * cw + 1, cw - 2, col))
   end
-  set('MeterClouds', 'ToolTipText', clouds and ('Hourly cloud from Clear Outside (16:00 to 08:00)' .. NL ..
-    'Green <= ' .. clearMax .. '%, amber <= ' .. partMax .. '%, red above') or
+  set('MeterClouds', 'ToolTipText', clouds and (ratings and
+    ('Clear Outside hourly rating, 16:00 to 08:00' .. NL .. 'Green = Good, amber = OK, red = Bad') or
+    ('Hourly cloud from Clear Outside (16:00 to 08:00)' .. NL ..
+    'Green <= ' .. clearMax .. '%, amber <= ' .. partMax .. '%, red above')) or
     'No cloud data yet: open Nocturne Cloud Forecast or Launcher to fetch it')
 
   -- planets list
